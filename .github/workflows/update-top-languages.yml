@@ -25,6 +25,11 @@ jobs:
       - name: Generate pixel language stats
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional fine-grained PAT (Contents: Read-only, Metadata:
+          # Read-only, all repositories) so private repos are included
+          # in the aggregate language percentages. Falls back to the
+          # public-only repo list if this secret isn't set.
+          REPO_READ_TOKEN: ${{ secrets.REPO_READ_TOKEN }}
         run: node scripts/generate-top-languages.mjs
 
       - name: Commit changes if the card updated
