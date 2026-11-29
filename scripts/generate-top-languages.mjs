@@ -1,9 +1,16 @@
 #!/usr/bin/env node
 // Builds a bespoke, pixel-art styled "top languages" SVG by aggregating
-// byte counts across every public, non-fork repo owned by USERNAME.
+// byte counts across every non-fork repo owned by USERNAME.
 // Run on a schedule via .github/workflows/update-top-languages.yml so the
 // card keeps reflecting real GitHub data without depending on a
 // third-party stats widget.
+//
+// Private repos are only included when REPO_READ_TOKEN (or GITHUB_TOKEN,
+// for local testing) is a token with read access to them, such as a
+// fine-grained PAT scoped to Contents: Read-only and Metadata: Read-only
+// for all repositories. Without such a token this falls back to the
+// public repo list only. Only aggregate language percentages are ever
+// written to the output file, never repo names.
 
 const USERNAME = "adishesha09";
 const OUTPUT_PATH = new URL("../assets/generated/top-languages.svg", import.meta.url);
@@ -36,8 +43,15 @@ const LANGUAGE_COLORS = {
   Twine: "#2176ae",
 };
 
+function getToken() {
+  // REPO_READ_TOKEN is a dedicated fine-grained PAT with read access to
+  // private repos. GITHUB_TOKEN is kept as a fallback for local testing
+  // with `gh auth token`, which also works since it carries repo scope.
+  return process.env.REPO_READ_TOKEN || process.env.GITHUB_TOKEN;
+}
+
 function authHeaders() {
-  const token = process.env.GITHUB_TOKEN;
+  const token = getToken();
   const headers = { "User-Agent": `${USERNAME}-readme-stats`, Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   return headers;
@@ -54,14 +68,24 @@ async function fetchJson(url) {
 async function fetchAllRepos() {
   const repos = [];
   let page = 1;
+  // With a token present, use the authenticated /user/repos endpoint so
+  // private repos the token can see are included too. Without one, fall
+  // back to the public listing only.
+  const authenticated = Boolean(getToken());
+  const endpoint = authenticated
+    ? `https://api.github.com/user/repos?per_page=100&affiliation=owner&visibility=all&page=`
+    : `https://api.github.com/users/${USERNAME}/repos?per_page=100&type=owner&page=`;
+
   for (;;) {
-    const batch = await fetchJson(
-      `https://api.github.com/users/${USERNAME}/repos?per_page=100&page=${page}&type=owner`
-    );
+    const batch = await fetchJson(`${endpoint}${page}`);
     repos.push(...batch);
     if (batch.length < 100) break;
     page += 1;
   }
+
+  console.log(
+    `Found ${repos.length} repos (${authenticated ? "authenticated, includes private" : "public only"})`
+  );
   return repos.filter((repo) => !repo.fork && !repo.archived);
 }
 
